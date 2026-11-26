@@ -47,9 +47,9 @@
 
 | Run | Change / hypothesis | Seed | Tokens | GPU-hours | Result / status | Next decision |
 |---|---|---:|---:|---:|---|---|
-| pilot_control | Unchanged `K = 1` baseline pilot (1,000 steps) | 1337 | 163,840,000 | TBD | Planned (CPU checks passed) | Verify VRAM/tok_s baseline on 3090 |
-| pilot_looped_cond | Step-conditioned `K = 2` on blocks 6–13 (1,000 steps) | 1337 | 163,840,000 | TBD | Planned | Compare CE & grad norms vs pilot_control |
-| pilot_looped_naive | Unconditioned `K = 2` ablation pilot (1,000 steps) | 1337 | 163,840,000 | TBD | Planned | Isolate effect of step conditioning |
+| pilot_control | Unchanged `K = 1` baseline pilot (1,000 steps) | 1337 | 163,840,000 | 0.72h (43.1m) | **Completed** (`Val CE = 3.770203`, `PPL = 43.389`, `79,467 tok/s`) | Matched pilot baseline established on RTX 3090 |
+| pilot_looped_cond | Step-conditioned `K = 2` on blocks 6–13 (1,000 steps) | 1337 | 163,840,000 | 1.03h (61.7m) | **Completed** (`Val CE = 3.756036`, **`Δ = -0.0142`**, `PPL = 42.778`, `53,038 tok/s`, peak `22.77 GiB`) | Confirmed lower CE at 164M tokens; enable `--grad-checkpointing` by default for `K > 1` |
+| pilot_looped_naive | Unconditioned `K = 2` ablation pilot (1,000 steps) | 1337 | 163,840,000 | TBD | OOM at step 2 without full grad checkpointing (`23.55 GiB`); fixed via automatic `--grad-checkpointing` for `K > 1` | Re-run when convenient or alongside 3B session |
 | control | Unchanged `K = 1` 18-layer reference on reconstructed corpus | 1337 | 2,999,910,400 | TBD (~11.0h est.) | Planned | Establish matched 3B control CE & benchmarks |
 | candidate | Step-conditioned `K = 2` Looped MiniPLE (26 virtual layers, 147.17M params) | 1337 | 2,999,910,400 | TBD (~15.5h est.) | Planned | Primary Track A + secondary Track B comparison |
 | ablation | Naive `K = 2` Looped MiniPLE without step conditioning (146.50M params) | 1337 | TBD / 2,999,910,400 | TBD | Planned | Test necessity of per-pass PLE/Norm conditioning |

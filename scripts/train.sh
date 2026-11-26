@@ -14,7 +14,11 @@ loop_repeats="${LOOP_REPEATS:-1}"
 loop_start="${LOOP_START:-6}"
 loop_end="${LOOP_END:-14}"
 loop_step_conditioning="${LOOP_STEP_CONDITIONING:-1}"
-grad_checkpointing="${GRAD_CHECKPOINTING:-0}"
+if [[ -z "${GRAD_CHECKPOINTING:-}" ]]; then
+  grad_checkpointing=$(( loop_repeats > 1 ? 1 : 0 ))
+else
+  grad_checkpointing="$GRAD_CHECKPOINTING"
+fi
 target_ce="${TARGET_CE:-}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
 export TORCHINDUCTOR_COMPILE_THREADS="${TORCHINDUCTOR_COMPILE_THREADS:-4}"

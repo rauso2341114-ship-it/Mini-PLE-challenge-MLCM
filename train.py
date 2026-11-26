@@ -345,7 +345,28 @@ def save_checkpoint(
     os.replace(tmp, path)
 
 
+def _ensure_triton_cuda13_compat() -> None:
+    """Allow PyTorch 2.8 / Triton 3.4 to compile on hosts with CUDA >= 13 drivers."""
+    try:
+        import triton.backends.nvidia.compiler as tc
+    except Exception:
+        return
+    orig = getattr(tc, "ptx_get_version", None)
+    if orig is None or getattr(orig, "_miniple_cuda13_safe", False):
+        return
+
+    def _safe_ptx_get_version(cuda_version: str) -> int:
+        major = int(str(cuda_version).split(".")[0])
+        if major >= 13:
+            return 87
+        return orig(cuda_version)
+
+    _safe_ptx_get_version._miniple_cuda13_safe = True  # type: ignore[attr-defined]
+    tc.ptx_get_version = _safe_ptx_get_version
+
+
 def compile_training_model(raw_model: MiniPLE, mode: str) -> MiniPLE:
+    _ensure_triton_cuda13_compat()
     return torch.compile(raw_model, mode=mode, dynamic=False)
 
 
