@@ -1,16 +1,24 @@
 """CPU correctness checks for Looped MiniPLE parameter counts, causality, gradients, and checkpoints."""
 from dataclasses import asdict
+import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 
+import compare_runs
 from model import MiniPLE, MiniPLEConfig
 from muon import MuonAdamW
+from train import DecayMixtureLoader
 
 MIN_COMPARABLE_PARAMS = 131_846_415
 MAX_COMPARABLE_PARAMS = 161_145_617
@@ -249,6 +257,88 @@ class LoopedMiniPLETests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "loop_start and loop_end"):
             MiniPLEConfig(loop_repeats=2, loop_start=14, loop_end=6).validate()
+
+    def test_pilot_launcher_schedule_and_comparison_report(self):
+        # Verify pilot token constants satisfy exact update/mixture cycle constraints.
+        tokens_per_step = 20 * 2048 * 4
+        stage1_tokens = 114_688_000
+        decay_tokens = 49_152_000
+        mix_start_tokens = 81_920_000
+        warmup_tokens = 3_276_800
+        stage1_steps = stage1_tokens // tokens_per_step
+        decay_steps = decay_tokens // tokens_per_step
+        mix_start_steps = mix_start_tokens // tokens_per_step
+        stable_mix_steps = stage1_steps - mix_start_steps
+        self.assertEqual((mix_start_steps, stage1_steps, decay_steps), (500, 700, 300))
+        self.assertEqual((stable_mix_steps * 4) % len(DecayMixtureLoader.stable_pattern), 0)
+        self.assertEqual((decay_steps * 4) % len(DecayMixtureLoader.cooldown_pattern), 0)
+        self.assertLess(warmup_tokens // tokens_per_step, stage1_steps)
+
+        # Exercise scripts/pilot.sh end-to-end with mock Python/GPU binaries.
+        with tempfile.TemporaryDirectory(prefix="miniple-pilot-check-") as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            for name in ("train.sh", "pilot.sh", "compare_runs.py"):
+                shutil.copy2(ROOT / "scripts" / name, root / "scripts" / name)
+            shutil.copy2(ROOT / "loss_plots.py", root / "loss_plots.py")
+            reference = root / "baselines/validation"
+            reference.mkdir(parents=True)
+            (reference / "val_l2.bin").touch()
+            (reference / "tokenizer.json").touch()
+
+            bindir = root / ".venv/bin"
+            bindir.mkdir(parents=True)
+            mock_py = bindir / "python"
+            mock_py.write_text(
+                f"#!{sys.executable}\n"
+                "import json, os, pathlib, sys\n"
+                "with open(os.environ['CALL_LOG'], 'a') as f:\n"
+                "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                "if 'prepare_data.py' in sys.argv:\n"
+                "    out = pathlib.Path(sys.argv[sys.argv.index('--out-dir') + 1])\n"
+                "    out.mkdir(parents=True, exist_ok=True)\n"
+                "    (out / 'metadata.json').write_text('{}')\n"
+                "    sys.exit(0)\n"
+                "if '--validate-data-only' in sys.argv:\n"
+                "    sys.exit(0)\n"
+                "if 'train.py' in sys.argv:\n"
+                "    out = pathlib.Path(sys.argv[sys.argv.index('--out-dir') + 1])\n"
+                "    out.mkdir(parents=True, exist_ok=True)\n"
+                "    repeats = 2 if '--loop-repeats' in sys.argv else 1\n"
+                "    cond = '--no-loop-step-conditioning' not in sys.argv\n"
+                "    loss = 3.42 if repeats == 1 else (3.38 if cond else 3.41)\n"
+                "    rows = [\n"
+                "        {'time_unix': 100.0, 'event': 'start', 'model_config': {'loop_repeats': repeats, 'loop_step_conditioning': cond}},\n"
+                "        {'time_unix': 400.0, 'event': 'train', 'step': 1000, 'tokens': 163840000, 'loss': loss, 'tokens_per_second': 70000.0, 'candidate_max': 32768},\n"
+                "        {'time_unix': 700.0, 'event': 'validation', 'step': 1000, 'tokens': 163840000, 'loss': loss},\n"
+                "    ]\n"
+                "    (out / 'metrics.jsonl').write_text('\\n'.join(json.dumps(r) for r in rows) + '\\n')\n"
+                "    (out / 'final_l3_mix.pt').touch()\n"
+                "    sys.exit(0)\n"
+                "os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n"
+            )
+            (bindir / "nvidia-smi").write_text(
+                '#!/bin/bash\n'
+                'if [[ "$*" == *"--query-gpu=uuid"* ]]; then echo GPU-MOCK; fi\n'
+            )
+            (bindir / "flock").write_text("#!/bin/bash\nexit 0\n")
+            for file in bindir.iterdir():
+                file.chmod(0o755)
+
+            call_log = root / "calls.jsonl"
+            env = dict(os.environ, PATH=str(bindir) + os.pathsep + os.environ["PATH"], CALL_LOG=str(call_log))
+            result = subprocess.run(["bash", str(root / "scripts/pilot.sh")], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr + "\n" + result.stdout)
+            self.assertIn("pilot_control", result.stdout)
+            self.assertIn("pilot_looped_cond", result.stdout)
+            self.assertIn("pilot_looped_naive", result.stdout)
+            self.assertTrue((root / "runs/pilot_comparison.png").exists())
+
+            summaries = [
+                compare_runs.load_run_summary(root / "runs" / name)
+                for name in ("pilot_control", "pilot_looped_cond", "pilot_looped_naive")
+            ]
+            self.assertLess(summaries[1]["final_loss"], summaries[0]["final_loss"])
 
 
 if __name__ == "__main__":

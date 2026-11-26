@@ -24,10 +24,10 @@
   - WSD schedule: linear warmup for `62` steps (`10,158,080` tokens), stable peak LR until step `12,817` (`2,099,937,280` tokens), linear cooldown to `0` at step `18,310`.
 - GPU model/allocation, estimated per-run and total GPU-hours:
   - Hardware: `1 × NVIDIA RTX 3090 (24 GB)`.
-  - Estimated compute: ~0.5h bounded pilots (`500` steps ≈ `81.9M` tokens each) + ~11h unchanged `K = 1` control (3B) + ~15.5h step-conditioned `K = 2` candidate (3B) + bounded/full ablation (~2–15h depending on remaining GPU budget) ≈ **29–42 GPU-hours total**.
+  - Estimated compute: ~0.8h bounded pilots (`1,000` steps = `163,840,000` tokens each via `scripts/pilot.sh`) + ~11h unchanged `K = 1` control (3B) + ~15.5h step-conditioned `K = 2` candidate (3B) + bounded/full ablation (~0.3–15h depending on remaining GPU budget) ≈ **28–42 GPU-hours total**.
 - Pilot, correctness check, and ablation:
-  - **CPU correctness suite (`tests/test_looped_model.py`)**: verifies exact parameter counts (`146,496,016` and `147,168,336`), strict causal masking across recurrent passes (mutating future tokens leaves earlier logits unchanged), `MuonAdamW` parameter-group coverage and finite gradients, `gradient_checkpointing` equivalence, KV-cache allocation (`26` virtual cache slots), and `v2`/`v3` checkpoint round-tripping.
-  - **Bounded GPU pilot**: `500`-step (`81,920,000` tokens) matched runs for control (`K = 1`), candidate (`K = 2`, step-conditioned), and ablation (`K = 2`, unconditioned) to verify VRAM headroom, throughput (`tok/s`), gradient norms, and early validation trajectory before launching 3B runs.
+  - **CPU correctness suite (`tests/test_looped_model.py`)**: verifies exact parameter counts (`146,496,016` and `147,168,336`), strict causal masking across recurrent passes (mutating future tokens leaves earlier logits unchanged), `MuonAdamW` parameter-group coverage and finite gradients, `gradient_checkpointing` equivalence, KV-cache allocation (`26` virtual cache slots), `v2`/`v3` checkpoint round-tripping, and end-to-end `scripts/pilot.sh` schedule invariants.
+  - **Bounded GPU pilot (`scripts/pilot.sh`)**: `1,000`-step (`163,840,000` tokens, preserving exact 50%/70%/100% mixture & WSD proportions and the 250-step validation grid) matched runs for control (`K = 1`), candidate (`K = 2`, step-conditioned), and ablation (`K = 2`, unconditioned) to verify VRAM headroom, throughput (`tok/s`), gradient norms, and validation trajectory before launching 3B runs.
   - **Ablation**: Remove per-pass step conditioning (`--no-loop-step-conditioning`: `K = 2` sharing identical `RMSNorm`s, sinks, and `PLEInjection` across passes 1 and 2, `146,496,016` params) to isolate whether step-specific conditioning is responsible for stable recurrent refinement.
 - Stopping conditions and target-checkpoint saving:
   - Runs stop early only on hardware error, OOM, or non-finite loss/gradients during pilot. Full Track A runs train to exact step `18,310` (`final_l3_mix.pt`).
@@ -47,9 +47,9 @@
 
 | Run | Change / hypothesis | Seed | Tokens | GPU-hours | Result / status | Next decision |
 |---|---|---:|---:|---:|---|---|
-| pilot_control | Unchanged `K = 1` baseline pilot (500 steps) | 1337 | 81,920,000 | TBD | Planned (CPU checks passed) | Verify VRAM/tok_s baseline on 3090 |
-| pilot_looped_cond | Step-conditioned `K = 2` on blocks 6–13 (500 steps) | 1337 | 81,920,000 | TBD | Planned | Compare early CE & grad norms vs pilot_control |
-| pilot_looped_naive | Unconditioned `K = 2` ablation pilot (500 steps) | 1337 | 81,920,000 | TBD | Planned | Isolate effect of step conditioning |
+| pilot_control | Unchanged `K = 1` baseline pilot (1,000 steps) | 1337 | 163,840,000 | TBD | Planned (CPU checks passed) | Verify VRAM/tok_s baseline on 3090 |
+| pilot_looped_cond | Step-conditioned `K = 2` on blocks 6–13 (1,000 steps) | 1337 | 163,840,000 | TBD | Planned | Compare CE & grad norms vs pilot_control |
+| pilot_looped_naive | Unconditioned `K = 2` ablation pilot (1,000 steps) | 1337 | 163,840,000 | TBD | Planned | Isolate effect of step conditioning |
 | control | Unchanged `K = 1` 18-layer reference on reconstructed corpus | 1337 | 2,999,910,400 | TBD (~11.0h est.) | Planned | Establish matched 3B control CE & benchmarks |
 | candidate | Step-conditioned `K = 2` Looped MiniPLE (26 virtual layers, 147.17M params) | 1337 | 2,999,910,400 | TBD (~15.5h est.) | Planned | Primary Track A + secondary Track B comparison |
 | ablation | Naive `K = 2` Looped MiniPLE without step conditioning (146.50M params) | 1337 | TBD / 2,999,910,400 | TBD | Planned | Test necessity of per-pass PLE/Norm conditioning |
