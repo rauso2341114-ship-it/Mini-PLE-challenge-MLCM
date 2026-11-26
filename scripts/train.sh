@@ -18,6 +18,7 @@ grad_checkpointing="${GRAD_CHECKPOINTING:-0}"
 target_ce="${TARGET_CE:-}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
 export TORCHINDUCTOR_COMPILE_THREADS="${TORCHINDUCTOR_COMPILE_THREADS:-4}"
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 export PYTHONUNBUFFERED=1
 bundled_ptxas="$(dirname "$python_bin")/../lib/python3.12/site-packages/triton/backends/nvidia/bin/ptxas"
 if [[ -z "${TRITON_PTXAS_PATH:-}" && -x "$bundled_ptxas" ]]; then

@@ -465,13 +465,15 @@ class MiniPLE(nn.Module):
             block = self.blocks[block_idx]
             layer_ple = layer_ples[block_idx]
             step_cond = self._get_step_conditioner(block_idx, repeat_idx)
-            if self.cfg.gradient_checkpointing and self.training:
+            use_ckpt = self.training and (self.cfg.gradient_checkpointing or repeat_idx > 0)
+            if use_ckpt:
                 x = checkpoint(
                     lambda h, p, m, b=block, sc=step_cond: b(h, p, m, step_cond=sc),
                     x,
                     layer_ple,
                     mask,
                     use_reentrant=False,
+                    preserve_rng_state=(self.cfg.dropout > 0.0),
                 )
             else:
                 x = block(
