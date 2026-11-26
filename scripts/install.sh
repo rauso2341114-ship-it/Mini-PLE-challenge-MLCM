@@ -10,4 +10,20 @@ python_bin="${PYTHON_BIN:-python3.12}"
 .venv/bin/python -m pip install -r requirements.txt packaging ninja psutil einops==0.8.2
 .venv/bin/python -m pip install --no-deps liger-kernel==0.8.4
 .venv/bin/python -m pip install --no-deps 'https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3.post1/flash_attn-2.8.3.post1%2Bcu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl'
+.venv/bin/python - <<'PY'
+import pathlib, triton
+p = pathlib.Path(triton.__file__).resolve().parent / "backends/nvidia/compiler.py"
+if p.exists():
+    txt = p.read_text()
+    needle = 'raise RuntimeError("Triton only support CUDA 10.0 or higher, but got CUDA version: " + cuda_version)'
+    if needle in txt and "major >= 13" not in txt:
+        out = []
+        for line in txt.splitlines():
+            if needle in line:
+                indent = line[: len(line) - len(line.lstrip())]
+                out.append(f"{indent}if major >= 13:")
+                out.append(f"{indent}    return 87")
+            out.append(line)
+        p.write_text("\n".join(out) + "\n")
+PY
 .venv/bin/python -c 'import torch,flash_attn; from liger_kernel.transformers import LigerFusedLinearCrossEntropyLoss; assert torch.cuda.is_available(); print(torch.__version__, flash_attn.__version__, torch.cuda.get_device_name(0))'

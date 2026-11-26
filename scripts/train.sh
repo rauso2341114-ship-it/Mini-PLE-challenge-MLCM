@@ -19,6 +19,10 @@ target_ce="${TARGET_CE:-}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
 export TORCHINDUCTOR_COMPILE_THREADS="${TORCHINDUCTOR_COMPILE_THREADS:-4}"
 export PYTHONUNBUFFERED=1
+bundled_ptxas="$(dirname "$python_bin")/../lib/python3.12/site-packages/triton/backends/nvidia/bin/ptxas"
+if [[ -z "${TRITON_PTXAS_PATH:-}" && -x "$bundled_ptxas" ]]; then
+  export TRITON_PTXAS_PATH="$bundled_ptxas"
+fi
 
 mkdir -p "$out_dir"
 exec 9>"$out_dir/job.lock"
