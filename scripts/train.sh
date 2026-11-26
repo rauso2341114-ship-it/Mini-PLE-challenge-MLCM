@@ -10,6 +10,12 @@ stage1_tokens="${STAGE1_TOKENS:-2100000000}"
 decay_tokens="${DECAY_TOKENS:-900000000}"
 mix_start_tokens="${MIX_START_TOKENS:-1500000000}"
 warmup_tokens="${WARMUP_TOKENS:-10000000}"
+loop_repeats="${LOOP_REPEATS:-1}"
+loop_start="${LOOP_START:-6}"
+loop_end="${LOOP_END:-14}"
+loop_step_conditioning="${LOOP_STEP_CONDITIONING:-1}"
+grad_checkpointing="${GRAD_CHECKPOINTING:-0}"
+target_ce="${TARGET_CE:-}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
 export TORCHINDUCTOR_COMPILE_THREADS="${TORCHINDUCTOR_COMPILE_THREADS:-4}"
 export PYTHONUNBUFFERED=1
@@ -59,6 +65,19 @@ while [[ -n "$(nvidia-smi -i "$gpu_id" --query-compute-apps=pid --format=csv,noh
   sleep 60
 done
 printf '%s\n' training >"$out_dir/status"
+extra_args=()
+if (( loop_repeats > 1 )); then
+  extra_args+=(--loop-repeats "$loop_repeats" --loop-start "$loop_start" --loop-end "$loop_end")
+  if [[ "$loop_step_conditioning" == 0 ]]; then
+    extra_args+=(--no-loop-step-conditioning)
+  fi
+fi
+if [[ "$grad_checkpointing" == 1 ]]; then
+  extra_args+=(--grad-checkpointing)
+fi
+if [[ -n "$target_ce" ]]; then
+  extra_args+=(--target-ce "$target_ce")
+fi
 "$python_bin" -u train.py --data-dir "$data_dir" --out-dir "$out_dir" \
   --stage1-tokens "$stage1_tokens" --decay-tokens "$decay_tokens" \
   --mix-start-tokens "$mix_start_tokens" \
@@ -68,5 +87,5 @@ printf '%s\n' training >"$out_dir/status"
   --sampled-softmax pr360 --full-softmax-at-decay \
   --compile --compile-mode max-autotune-no-cudagraphs \
   --log-interval 10 --eval-interval 250 --eval-sequences 128 --save-interval 1000 --seed 1337 \
-  "$@" 2>&1 | tee -a "$out_dir/train.log"
+  "${extra_args[@]+"${extra_args[@]}"}" "$@" 2>&1 | tee -a "$out_dir/train.log"
 printf '%s\n' complete >"$out_dir/status"

@@ -65,11 +65,40 @@ class MiniPLEConfig:
 
     gradient_checkpointing: bool = False
 
+    # Optional recurrent looping over blocks [loop_start, loop_end).
+    # loop_repeats=1 preserves the exact unlooped v2 baseline.
+    loop_repeats: int = 1
+    loop_start: int = 6
+    loop_end: int = 14
+    loop_step_conditioning: bool = True
+
+    def __post_init__(self) -> None:
+        if self.loop_repeats > 1 and self.architecture_version == 2:
+            self.architecture_version = 3
+
+    @property
+    def num_virtual_layers(self) -> int:
+        if self.loop_repeats == 1:
+            return self.n_layers
+        return self.n_layers + (self.loop_repeats - 1) * (self.loop_end - self.loop_start)
+
+    def execution_plan(self) -> tuple[tuple[int, int], ...]:
+        """Return (block_index, repeat_index) pairs in forward execution order."""
+        if self.loop_repeats == 1:
+            return tuple((idx, 0) for idx in range(self.n_layers))
+        plan: list[tuple[int, int]] = [(idx, 0) for idx in range(self.loop_start)]
+        for repeat_idx in range(self.loop_repeats):
+            for idx in range(self.loop_start, self.loop_end):
+                plan.append((idx, repeat_idx))
+        for idx in range(self.loop_end, self.n_layers):
+            plan.append((idx, 0))
+        return tuple(plan)
+
     @classmethod
     def from_checkpoint(cls, config: dict) -> "MiniPLEConfig":
-        if config.get("architecture_version") != 2:
+        if config.get("architecture_version") not in {2, 3}:
             raise ValueError(
-                "Checkpoint architecture is incompatible with MiniPLE v2. "
+                "Checkpoint architecture is incompatible with MiniPLE v2/v3. "
                 "Use the source snapshot recorded for that checkpoint."
             )
         cfg = cls(**config)
@@ -77,13 +106,22 @@ class MiniPLEConfig:
         return cfg
 
     def validate(self) -> None:
-        if self.architecture_version != 2:
-            raise ValueError("architecture_version must be 2")
+        if self.loop_repeats < 1 or not isinstance(self.loop_repeats, int) or isinstance(self.loop_repeats, bool):
+            raise ValueError("loop_repeats must be a positive integer")
+        if self.loop_repeats == 1 and self.architecture_version != 2:
+            raise ValueError("architecture_version must be 2 when loop_repeats == 1")
+        if self.loop_repeats > 1 and self.architecture_version != 3:
+            raise ValueError("architecture_version must be 3 when loop_repeats > 1")
         for name in ("vocab_size", "max_seq_len", "n_layers", "d_model", "d_ff",
                      "n_heads", "n_kv_heads", "head_dim", "local_window",
                      "ple_dim", "ce_chunk_size"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be positive")
+        if self.loop_repeats > 1:
+            if not (0 <= self.loop_start < self.loop_end <= self.n_layers):
+                raise ValueError("loop_start and loop_end must satisfy 0 <= loop_start < loop_end <= n_layers")
+        if not isinstance(self.loop_step_conditioning, bool):
+            raise ValueError("loop_step_conditioning must be a boolean")
         if self.n_heads * self.head_dim > self.d_model:
             raise ValueError("attention inner width must not exceed d_model in this repo")
         if self.n_heads % self.n_kv_heads != 0:
@@ -168,9 +206,14 @@ class GQAAttention(nn.Module):
                 and x.dtype in {torch.float16, torch.bfloat16})
 
     def forward(self, x: torch.Tensor, local_mask: Optional[torch.Tensor],
-                kv_cache=None, cache_lengths=None) -> torch.Tensor:
+                kv_cache=None, cache_lengths=None,
+                step_cond: Optional["LoopStepConditioner"] = None) -> torch.Tensor:
         b, t, _ = x.shape
-        h = self.norm(x)
+        norm = step_cond.attn_norm if step_cond is not None else self.norm
+        q_norm = step_cond.q_norm if step_cond is not None else self.q_norm
+        k_norm = step_cond.k_norm if step_cond is not None else self.k_norm
+        sink_logits = step_cond.sink_logits if step_cond is not None else self.sink_logits
+        h = norm(x)
 
         # FlashAttention native layout: [B, T, H, D].
         qkv = self.qkv_proj(h)
@@ -182,11 +225,11 @@ class GQAAttention(nn.Module):
         v = v.view(b, t, self.cfg.n_kv_heads, self.cfg.head_dim)
 
         # Older RMSNorm implementations can promote activations with FP32 weights.
-        q = self.q_norm(q).to(v.dtype)
-        k = self.k_norm(k).to(v.dtype)
+        q = q_norm(q).to(v.dtype)
+        k = k_norm(k).to(v.dtype)
         if kv_cache is not None:
             out = cached_attention_with_sink(
-                q, k, v, kv_cache[0], kv_cache[1], cache_lengths, self.sink_logits,
+                q, k, v, kv_cache[0], kv_cache[1], cache_lengths, sink_logits,
                 window_left=self.cfg.local_window - 1 if self.is_local else -1,
                 rotary_cos=self.rope.cos if self.rope is not None else None,
                 rotary_sin=self.rope.sin if self.rope is not None else None,
@@ -201,7 +244,7 @@ class GQAAttention(nn.Module):
             # FlashAttention supports GQA without physically duplicating K/V heads.
             window = (self.cfg.local_window - 1, 0) if self.is_local else (-1, -1)
             dropout_p = self.cfg.dropout if self.training else 0.0
-            out = flash_attention_with_sink(q, k, v, self.sink_logits, dropout_p, window[0])
+            out = flash_attention_with_sink(q, k, v, sink_logits, dropout_p, window[0])
             out = out.reshape(b, t, self.q_width)
         else:
             # Portable SDPA fallback. K/V expansion is less memory-efficient than the
@@ -213,7 +256,7 @@ class GQAAttention(nn.Module):
             if self.is_local and local_mask is None:
                 raise RuntimeError("local attention requires local_mask on SDPA fallback")
             out = sdpa_attention_with_sink(
-                q_sdpa, k_sdpa, v_sdpa, self.sink_logits,
+                q_sdpa, k_sdpa, v_sdpa, sink_logits,
                 mask=local_mask if self.is_local else None,
                 dropout_p=self.cfg.dropout if self.training else 0.0,
             )
@@ -229,8 +272,13 @@ class ReLU2MLP(nn.Module):
         self.fc1 = nn.Linear(cfg.d_model, cfg.d_ff, bias=False)
         self.fc2 = nn.Linear(cfg.d_ff, cfg.d_model, bias=False)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        h = self.fc1(self.norm(x))
+    def forward(
+        self,
+        x: torch.Tensor,
+        step_cond: Optional["LoopStepConditioner"] = None,
+    ) -> torch.Tensor:
+        norm = step_cond.mlp_norm if step_cond is not None else self.norm
+        h = self.fc1(norm(x))
         h = F.relu(h).square()
         return self.fc2(h)
 
@@ -252,6 +300,19 @@ class PLEInjection(nn.Module):
         return self.out_norm(update)
 
 
+class LoopStepConditioner(nn.Module):
+    """Per-pass norms, attention sinks, and PLE gate for recurrent passes r >= 1."""
+
+    def __init__(self, cfg: MiniPLEConfig):
+        super().__init__()
+        self.attn_norm = nn.RMSNorm(cfg.d_model, eps=cfg.rms_eps)
+        self.q_norm = nn.RMSNorm(cfg.head_dim, eps=cfg.rms_eps)
+        self.k_norm = nn.RMSNorm(cfg.head_dim, eps=cfg.rms_eps)
+        self.sink_logits = nn.Parameter(torch.zeros(cfg.n_heads))
+        self.mlp_norm = nn.RMSNorm(cfg.d_model, eps=cfg.rms_eps)
+        self.ple = PLEInjection(cfg)
+
+
 class MiniPLEBlock(nn.Module):
     def __init__(self, cfg: MiniPLEConfig, is_local: bool):
         super().__init__()
@@ -266,10 +327,12 @@ class MiniPLEBlock(nn.Module):
         local_mask: Optional[torch.Tensor],
         kv_cache=None,
         cache_lengths=None,
+        step_cond: Optional[LoopStepConditioner] = None,
     ) -> torch.Tensor:
-        x = x + self.attn(x, local_mask, kv_cache, cache_lengths).to(x.dtype)
-        x = x + self.mlp(x).to(x.dtype)
-        x = x + self.ple(x, ple).to(x.dtype)
+        ple_module = step_cond.ple if step_cond is not None else self.ple
+        x = x + self.attn(x, local_mask, kv_cache, cache_lengths, step_cond=step_cond).to(x.dtype)
+        x = x + self.mlp(x, step_cond=step_cond).to(x.dtype)
+        x = x + ple_module(x, ple).to(x.dtype)
         return x
 
 
@@ -288,6 +351,7 @@ class MiniPLE(nn.Module):
         cfg = MiniPLEConfig() if cfg is None else cfg
         cfg.validate()
         self.cfg = cfg
+        self._execution_plan = cfg.execution_plan()
 
         self.token_embedding = nn.Embedding(cfg.vocab_size, cfg.d_model)
 
@@ -304,6 +368,20 @@ class MiniPLE(nn.Module):
                 for kind in cfg.attention_pattern
             ]
         )
+        if cfg.loop_repeats > 1 and cfg.loop_step_conditioning:
+            self.loop_step_conditioners = nn.ModuleList(
+                [
+                    nn.ModuleList(
+                        [
+                            LoopStepConditioner(cfg)
+                            for _ in range(cfg.loop_start, cfg.loop_end)
+                        ]
+                    )
+                    for _ in range(1, cfg.loop_repeats)
+                ]
+            )
+        else:
+            self.loop_step_conditioners = None
         self.final_norm = nn.RMSNorm(cfg.d_model, eps=cfg.rms_eps)
 
         # Shared local-causal mask for the portable SDPA fallback only.
@@ -358,11 +436,23 @@ class MiniPLE(nn.Module):
         )
         return (static + contextual) * (1.0 / math.sqrt(2.0))
 
+    def _get_step_conditioner(
+        self, block_idx: int, repeat_idx: int
+    ) -> Optional[LoopStepConditioner]:
+        if repeat_idx == 0 or self.loop_step_conditioners is None:
+            return None
+        return self.loop_step_conditioners[repeat_idx - 1][block_idx - self.cfg.loop_start]
+
     def _decoder(self, input_ids: torch.Tensor, kv_cache=None, cache_lengths=None) -> torch.Tensor:
         _, t = input_ids.shape
         if t > self.cfg.max_seq_len:
             raise ValueError(
                 f"sequence length {t} exceeds max_seq_len={self.cfg.max_seq_len}"
+            )
+        if kv_cache is not None and len(kv_cache) != len(self._execution_plan):
+            raise ValueError(
+                f"kv_cache length {len(kv_cache)} does not match "
+                f"num_virtual_layers={len(self._execution_plan)}"
             )
 
         token_emb = self._cast_embedding_activation(self.token_embedding(input_ids))
@@ -371,12 +461,27 @@ class MiniPLE(nn.Module):
         layer_ples = self._build_ple(input_ids, token_emb).unbind(dim=2)
         mask = self.local_mask[:t, :t]
 
-        for index, (block, layer_ple) in enumerate(zip(self.blocks, layer_ples)):
+        for virtual_idx, (block_idx, repeat_idx) in enumerate(self._execution_plan):
+            block = self.blocks[block_idx]
+            layer_ple = layer_ples[block_idx]
+            step_cond = self._get_step_conditioner(block_idx, repeat_idx)
             if self.cfg.gradient_checkpointing and self.training:
-                x = checkpoint(block, x, layer_ple, mask, use_reentrant=False)
+                x = checkpoint(
+                    lambda h, p, m, b=block, sc=step_cond: b(h, p, m, step_cond=sc),
+                    x,
+                    layer_ple,
+                    mask,
+                    use_reentrant=False,
+                )
             else:
-                x = block(x, layer_ple, mask,
-                          kv_cache[index] if kv_cache is not None else None, cache_lengths)
+                x = block(
+                    x,
+                    layer_ple,
+                    mask,
+                    kv_cache[virtual_idx] if kv_cache is not None else None,
+                    cache_lengths,
+                    step_cond=step_cond,
+                )
 
         hidden = self.final_norm(x).to(x.dtype)
         if cache_lengths is not None:

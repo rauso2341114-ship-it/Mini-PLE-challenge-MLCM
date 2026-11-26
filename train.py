@@ -214,6 +214,26 @@ def parse_args():
     )
     p.add_argument("--grad-checkpointing", action="store_true")
     p.add_argument("--ce-chunk-size", type=int, default=2048)
+    p.add_argument(
+        "--loop-repeats",
+        type=int,
+        default=1,
+        help="Recurrent passes over [loop-start, loop-end); 1 keeps the unlooped v2 baseline",
+    )
+    p.add_argument("--loop-start", type=int, default=6)
+    p.add_argument("--loop-end", type=int, default=14)
+    p.add_argument(
+        "--loop-step-conditioning",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Use per-pass RMSNorms, attention sinks, and PLE gate on recurrent passes r >= 1",
+    )
+    p.add_argument(
+        "--target-ce",
+        type=float,
+        default=None,
+        help="Optional validation CE threshold at which to save target_checkpoint.pt once",
+    )
     p.add_argument("--device", default="auto", help="auto, cuda, mps, cpu, cuda:0, ...")
     p.add_argument("--dtype", choices=["auto", "bf16", "fp16", "fp32"], default="auto")
 
@@ -509,8 +529,24 @@ def main():
         cfg = MiniPLEConfig.from_checkpoint(ckpt["model_config"])
         if cfg.vocab_size != vocab_size or cfg.max_seq_len != args.seq_len:
             raise ValueError("Resume vocabulary/context mismatch; keep data and --seq-len unchanged")
+        if (
+            cfg.loop_repeats != args.loop_repeats
+            or (cfg.loop_repeats > 1 and (cfg.loop_start != args.loop_start or cfg.loop_end != args.loop_end))
+            or (cfg.loop_repeats > 1 and cfg.loop_step_conditioning != args.loop_step_conditioning)
+        ):
+            raise ValueError(
+                "Resume loop configuration mismatch; keep --loop-repeats, --loop-start, "
+                "--loop-end, and --loop-step-conditioning unchanged"
+            )
     else:
-        cfg = MiniPLEConfig(vocab_size=vocab_size, max_seq_len=args.seq_len)
+        cfg = MiniPLEConfig(
+            vocab_size=vocab_size,
+            max_seq_len=args.seq_len,
+            loop_repeats=args.loop_repeats,
+            loop_start=args.loop_start,
+            loop_end=args.loop_end,
+            loop_step_conditioning=args.loop_step_conditioning,
+        )
     cfg.attn_backend = args.attn
     cfg.loss_backend = args.loss_backend
     cfg.gradient_checkpointing = args.grad_checkpointing
@@ -521,6 +557,12 @@ def main():
         f"trainable parameters: {raw_model.num_parameters():,} "
         f"({raw_model.num_parameters()/1e6:.3f}M)"
     )
+    if cfg.loop_repeats > 1:
+        print(
+            f"looped depth: {cfg.n_layers} unique blocks -> {cfg.num_virtual_layers} virtual layers "
+            f"(blocks [{cfg.loop_start}:{cfg.loop_end}) x {cfg.loop_repeats}, "
+            f"step_conditioning={cfg.loop_step_conditioning})"
+        )
     print(f"position encoding: local=RoPE; global={'NoPE' if cfg.global_nope else 'RoPE'}")
     print(f"attention layout: {cfg.attention_pattern}")
     print(f"attention windows: local={cfg.local_window}; global/context={cfg.max_seq_len}")
@@ -895,6 +937,31 @@ def main():
                         tokens=(step + 1) * tokens_per_step, loss=val_loss,
                         perplexity=math.exp(min(val_loss, 20)),
                         sequences=args.eval_sequences, full_vocabulary=True)
+            target_ckpt_path = args.out_dir / "target_checkpoint.pt"
+            if args.target_ce is not None and val_loss <= args.target_ce and not target_ckpt_path.exists():
+                save_checkpoint(
+                    target_ckpt_path,
+                    raw_model,
+                    optimizer,
+                    step,
+                    all_loader_states(stage1_loader, decay_l3_loader, decay_l2_loader, val_loader, sampled_builder),
+                    args,
+                    schedule,
+                    scaler,
+                )
+                print(
+                    f"  saved qualifying target checkpoint (CE {val_loss:.6f} <= {args.target_ce:.6f}): "
+                    f"{target_ckpt_path}"
+                )
+                log_metrics(
+                    args.out_dir,
+                    "target_reached",
+                    step=step + 1,
+                    tokens=(step + 1) * tokens_per_step,
+                    loss=val_loss,
+                    target_ce=args.target_ce,
+                    checkpoint=str(target_ckpt_path),
+                )
 
         if step + 1 == mix_start_steps and mix_start_steps < stage1_steps:
             branch_path = args.out_dir / "mix_start.pt"

@@ -40,7 +40,7 @@ class KVGenerator:
         shape = (batch_size, model.cfg.max_seq_len, model.cfg.n_kv_heads, model.cfg.head_dim)
         self.cache = [(torch.empty(shape, device=weight.device, dtype=weight.dtype),
                        torch.empty(shape, device=weight.device, dtype=weight.dtype))
-                      for _ in model.blocks]
+                      for _ in range(model.cfg.num_virtual_layers)]
         self.token = torch.zeros((batch_size, 1), device=weight.device, dtype=torch.long)
         self.decode = (torch.compile(model.forward_cached, fullgraph=True, dynamic=False,
                                      mode="max-autotune-no-cudagraphs")
