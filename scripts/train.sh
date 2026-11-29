@@ -10,6 +10,8 @@ stage1_tokens="${STAGE1_TOKENS:-2100000000}"
 decay_tokens="${DECAY_TOKENS:-900000000}"
 mix_start_tokens="${MIX_START_TOKENS:-1500000000}"
 warmup_tokens="${WARMUP_TOKENS:-10000000}"
+# Seed for replicate runs only; the 3B default contract stays 1337.
+seed="${SEED:-1337}"
 loop_repeats="${LOOP_REPEATS:-1}"
 loop_start="${LOOP_START:-6}"
 loop_end="${LOOP_END:-14}"
@@ -95,6 +97,6 @@ fi
   --attn flash --loss-backend liger --dtype bf16 \
   --sampled-softmax pr360 --full-softmax-at-decay \
   --compile --compile-mode max-autotune-no-cudagraphs \
-  --log-interval 10 --eval-interval 250 --eval-sequences 128 --save-interval 1000 --seed 1337 \
+  --log-interval 10 --eval-interval 250 --eval-sequences 128 --save-interval 1000 --seed "$seed" \
   "${extra_args[@]+"${extra_args[@]}"}" "$@" 2>&1 | tee -a "$out_dir/train.log"
 printf '%s\n' complete >"$out_dir/status"
