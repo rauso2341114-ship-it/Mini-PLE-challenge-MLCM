@@ -9,9 +9,23 @@ This folder holds only our own material. Everything outside `team/` is the profe
 | [CHANGES_VS_PROFESSOR.md](CHANGES_VS_PROFESSOR.md) | Every file we touched, who changed it, and the verified parameter counts |
 | [../templates/PROPOSAL.md](../templates/PROPOSAL.md) | Experiment proposal and ledger |
 
-**Branches**
-- `main`: our project, i.e. the professor's v1.1.0 plus our changes.
-- `professor-v1.1.0`: the professor's code, untouched.
+## Branches and how we work
+
+```
+professor-v1.1.0   the professor's code, never touched
+      |
+     main          stable: tested code + results we trust; changes arrive only by merging dev
+      |
+     dev           everyday work: all new commits (code, docs, results) go here first
+      |
+  exp/<name>       one branch per NEW model idea that needs code changes (e.g. exp/residual-scales)
+```
+
+- **Daily work**: `git checkout dev && git pull`, then commit and `git push`.
+- **New model idea with new code**: `git checkout dev && git checkout -b exp/<name>`. Pilot it there. If it's worth keeping, open a pull request `exp/<name>` → `dev`.
+- **Promote to stable**: open a pull request `dev` → `main` once the checks pass (`python3 scripts/check_starter.py` and `python -m unittest discover -s tests`).
+- **Variants that are only settings don't need a branch.** That covers K=1 / K=2 / K=3, with or without step conditioning, and the seed. They are environment variables of the same code (`LOOP_REPEATS`, `LOOP_STEP_CONDITIONING`, `SEED`), so each one is a different `runs/<name>/` folder, not a branch.
+- **Results**: commit logs, metrics and plots under `team/results/<round>/` on `dev`. Never commit `.pt` checkpoints or `data/`.
 
 **Status (29 Nov 2026)**
 - Round-1 pilot, 1 seed: control 3.770203 vs looped K=2 3.756036 (−0.0142).
