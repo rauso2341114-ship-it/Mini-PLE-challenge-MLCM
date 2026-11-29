@@ -1,3 +1,12 @@
+> **Team project: Looped MiniPLE (Track A).** This repo is the professor's MiniPLE v1.1.0 plus our looped-transformer experiment.
+> - Start here: [`team/README.md`](team/README.md), which covers the overview, branches and status.
+> - What we changed: [`team/CHANGES_VS_PROFESSOR.md`](team/CHANGES_VS_PROFESSOR.md), or compare [`professor-v1.1.0...main`](../../compare/professor-v1.1.0...main).
+> - Running the pilot on a GPU: [`team/RUN_ON_GPU.md`](team/RUN_ON_GPU.md).
+>
+> Everything below is the professor's original README.
+
+---
+
 # MiniPLE: small language models, measurable improvements
 
 Build and test an improvement to a **146,496,016-parameter language model** on **one NVIDIA RTX 3090 (24 GB)**. Choose one main track, state a hypothesis, run controlled experiments, and explain what the evidence supports. A well-explained negative result is a valid research outcome.
