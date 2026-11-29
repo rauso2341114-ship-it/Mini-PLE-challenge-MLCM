@@ -76,7 +76,7 @@ Total: about 7–8 GPU-hours (~$2.5–3 at $0.30/h). Two env vars trim the plan:
 - `round2_console.log`
 - any error traceback, as text
 
-Or commit them under `team/results/round2/`. Never commit `.pt` files or data.
+Or commit them under `team/results/round2/` on the **`dev`** branch (`git checkout dev`). Never commit `.pt` files or data.
 
 ## How the results will be read
 - **Seed noise** = |control_1338 − control_1337|. The looping effect counts only if it's clearly larger, and both seeds point the same way.
