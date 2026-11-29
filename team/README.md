@@ -7,6 +7,7 @@ This folder holds only our own material. Everything outside `team/` is the profe
 | [GUIDE_360.md](GUIDE_360.md) | The whole project explained: topic, rules, code, the looping idea, a critical review and the roadmap |
 | [RUN_ON_GPU.md](RUN_ON_GPU.md) | Step-by-step instructions for the round-2 pilot on an RTX 3090 |
 | [CHANGES_VS_PROFESSOR.md](CHANGES_VS_PROFESSOR.md) | Every file we touched, who changed it, and the verified parameter counts |
+| [versione_29-11_con_k3/README.md](versione_29-11_con_k3/README.md) | 29/11 version (in Italian): the idea, the round-2 pilot with K=3, differences from Lorenzo's version, and the 3 Windows-only test errors |
 | [../templates/PROPOSAL.md](../templates/PROPOSAL.md) | Experiment proposal and ledger |
 
 ## Branches and how we work
