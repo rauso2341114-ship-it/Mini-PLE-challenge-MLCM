@@ -8,6 +8,7 @@ This folder holds only our own material. Everything outside `team/` is the profe
 | [RUN_ON_GPU.md](RUN_ON_GPU.md) | Step-by-step instructions for the round-2 pilot on an RTX 3090 |
 | [CHANGES_VS_PROFESSOR.md](CHANGES_VS_PROFESSOR.md) | Every file we touched, who changed it, and the verified parameter counts |
 | [versione_29-11_con_k3/README.md](versione_29-11_con_k3/README.md) | 29/11 version (in Italian): the idea, the round-2 pilot with K=3, differences from Lorenzo's version, and the 3 Windows-only test errors |
+| [results/round2/ANALYSIS.md](results/round2/ANALYSIS.md) | Complete quantitative analysis of the 6-hour Round-2 GPU pilot (6/6 runs, seed noise, ablation, K=3 dose-response, 3B recommendation) |
 | [../templates/PROPOSAL.md](../templates/PROPOSAL.md) | Experiment proposal and ledger |
 
 ## Branches and how we work
@@ -28,9 +29,9 @@ professor-v1.1.0   the professor's code, never touched
 - **Variants that are only settings don't need a branch.** That covers K=1 / K=2 / K=3, with or without step conditioning, and the seed. They are environment variables of the same code (`LOOP_REPEATS`, `LOOP_STEP_CONDITIONING`, `SEED`), so each one is a different `runs/<name>/` folder, not a branch.
 - **Results**: commit logs, metrics and plots under `team/results/<round>/` on `dev`. Never commit `.pt` checkpoints or `data/`.
 
-**Status (29 Nov 2026)**
+**Status (30 Nov 2026)**
 - Round-1 pilot, 1 seed: control 3.770203 vs looped K=2 3.756036 (−0.0142).
-- Round 2 (ablation, second seed, K=3) is ready to run.
-- 3B runs: not started.
+- Round-2 pilot (6/6 runs completed on RTX 3090): control seed noise 0.0010; K=2 cond −0.0126 (seed 1337) / −0.0092 (seed 1338); K=2 naive ablation −0.0130 (0 extra params); K=3 cond −0.0149. Full analysis in [`results/round2/ANALYSIS.md`](results/round2/ANALYSIS.md).
+- 3B run: ready to launch (recommended candidate: `K=2 naive`, `146,496,016` params, ~19 h on 1× RTX 3090).
 
 Results go in `team/results/` (logs and metrics only; never `.pt` files or data).
