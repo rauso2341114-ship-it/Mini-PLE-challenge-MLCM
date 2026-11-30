@@ -2,6 +2,8 @@
 
 Questo file spiega **l'idea del progetto**, **cosa è cambiato il 29/11** e **in cosa questa versione differisce da quella di Lorenzo** (`lawrencee7/miniple-looped`, commit `1b8e009`).
 
+> **Aggiornamento 30/11:** il pilot è stato eseguito su GPU (6 run su 6). I risultati sono in [`results_round2/README.md`](results_round2/README.md). Le frasi "niente è ancora girato su GPU" qui sotto descrivono la situazione del 29/11.
+
 Per eseguire il pilot su GPU, le istruzioni sono in [`../RUN_ON_GPU.md`](../RUN_ON_GPU.md).
 
 ---
