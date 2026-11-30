@@ -1,0 +1,7 @@
+run	K	step_cond	seed	status	start_utc	end_utc
+pilot_control	1	1	1337	complete	2026-11-30T08:42:13Z	2026-11-30T09:30:58Z
+pilot_looped_cond	2	1	1337	complete	2026-11-30T09:30:58Z	2026-11-30T10:44:53Z
+pilot_looped_naive	2	0	1337	complete	2026-11-30T10:44:53Z	2026-11-30T11:57:33Z
+pilot_control_s1338	1	1	1338	complete	2026-11-30T11:57:33Z	2026-11-30T12:34:24Z
+pilot_looped_cond_s1338	2	1	1338	complete	2026-11-30T12:34:24Z	2026-11-30T13:39:12Z
+pilot_looped_cond_k3	3	1	1337	complete	2026-11-30T13:39:12Z	2026-11-30T15:09:29Z
