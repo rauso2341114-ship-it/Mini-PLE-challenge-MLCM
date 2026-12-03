@@ -229,6 +229,19 @@ def parse_args():
         help="Use per-pass RMSNorms, attention sinks, and PLE gate on recurrent passes r >= 1",
     )
     p.add_argument(
+        "--bigram-buckets",
+        type=int,
+        default=0,
+        help="Rows of the hashed bigram embedding added to the input; 0 disables it",
+    )
+    p.add_argument("--bigram-dim", type=int, default=128)
+    p.add_argument(
+        "--bigram-mode",
+        choices=["bigram", "unigram"],
+        default="bigram",
+        help="bigram: hash(previous, current) token; unigram: current token only (ablation)",
+    )
+    p.add_argument(
         "--target-ce",
         type=float,
         default=None,
@@ -559,6 +572,14 @@ def main():
                 "Resume loop configuration mismatch; keep --loop-repeats, --loop-start, "
                 "--loop-end, and --loop-step-conditioning unchanged"
             )
+        if (
+            cfg.bigram_buckets != args.bigram_buckets
+            or (cfg.bigram_buckets > 0 and (cfg.bigram_dim != args.bigram_dim or cfg.bigram_mode != args.bigram_mode))
+        ):
+            raise ValueError(
+                "Resume bigram configuration mismatch; keep --bigram-buckets, --bigram-dim, "
+                "and --bigram-mode unchanged"
+            )
     else:
         cfg = MiniPLEConfig(
             vocab_size=vocab_size,
@@ -567,6 +588,9 @@ def main():
             loop_start=args.loop_start,
             loop_end=args.loop_end,
             loop_step_conditioning=args.loop_step_conditioning,
+            bigram_buckets=args.bigram_buckets,
+            bigram_dim=args.bigram_dim,
+            bigram_mode=args.bigram_mode,
         )
     cfg.attn_backend = args.attn
     cfg.loss_backend = args.loss_backend
@@ -583,6 +607,12 @@ def main():
             f"looped depth: {cfg.n_layers} unique blocks -> {cfg.num_virtual_layers} virtual layers "
             f"(blocks [{cfg.loop_start}:{cfg.loop_end}) x {cfg.loop_repeats}, "
             f"step_conditioning={cfg.loop_step_conditioning})"
+        )
+    if cfg.bigram_buckets > 0:
+        bigram_params = raw_model.bigram_embedding.weight.numel() + raw_model.bigram_proj.weight.numel()
+        print(
+            f"bigram embedding: mode={cfg.bigram_mode}, {cfg.bigram_buckets:,} x {cfg.bigram_dim} "
+            f"+ projection to d_model ({bigram_params:,} params)"
         )
     print(f"position encoding: local=RoPE; global={'NoPE' if cfg.global_nope else 'RoPE'}")
     print(f"attention layout: {cfg.attention_pattern}")

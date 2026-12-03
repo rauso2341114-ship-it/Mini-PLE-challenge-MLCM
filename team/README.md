@@ -9,6 +9,8 @@ This folder holds only our own material. Everything outside `team/` is the profe
 | [CHANGES_VS_PROFESSOR.md](CHANGES_VS_PROFESSOR.md) | Every file we touched, who changed it, and the verified parameter counts |
 | [versione_29-11_con_k3/README.md](versione_29-11_con_k3/README.md) | 29/11 version (in Italian): the idea, the round-2 pilot with K=3, differences from Lorenzo's version, and the 3 Windows-only test errors |
 | [versione_29-11_con_k3/results_round2/README.md](versione_29-11_con_k3/results_round2/README.md) | Main results of the Round-2 GPU pilot, with Lorenzo's complete analysis in ANALYSIS.md next to it (6/6 runs, seed noise, ablation, K=3 dose-response, 3B recommendation) |
+| [versione_03-12_loop_bigram/README.md](versione_03-12_loop_bigram/README.md) | 03/12 version (in Italian, branch `exp/loop-bigram`): a hashed bigram embedding added to the looped model, how it is wired into the loop, same-seed fair comparison, expected gains and risks |
+| [versione_03-12_loop_bigram/RUN_ON_GPU.md](versione_03-12_loop_bigram/RUN_ON_GPU.md) | Step-by-step GPU instructions (in Italian) for the paired bigram pilot (`scripts/pilot_bigram.sh`) |
 | [../templates/PROPOSAL.md](../templates/PROPOSAL.md) | Experiment proposal and ledger |
 
 ## Branches and how we work
@@ -32,6 +34,7 @@ professor-v1.1.0   the professor's code, never touched
 **Status (30 Nov 2026)**
 - Round-1 pilot, 1 seed: control 3.770203 vs looped K=2 3.756036 (−0.0142).
 - Round-2 pilot (6/6 runs completed on RTX 3090): control seed noise 0.0010; K=2 cond −0.0126 (seed 1337) / −0.0092 (seed 1338); K=2 naive ablation −0.0130 (0 extra params); K=3 cond −0.0149. Full analysis in [`versione_29-11_con_k3/results_round2/ANALYSIS.md`](versione_29-11_con_k3/results_round2/ANALYSIS.md).
+- 3 Dec 2026: **bigram embedding** implemented on `exp/loop-bigram` (K=2 naive + 98,304×128 hashed bigram table = 159,160,848 params). CPU-tested only; the paired pilot (`scripts/pilot_bigram.sh`, ~6 GPU-hours) has not run yet.
 - 3B run: ready to launch (recommended candidate: `K=2 naive`, `146,496,016` params, ~19 h on 1× RTX 3090).
 
 Results go in the version folder they belong to (logs and metrics only; never `.pt` files or data).

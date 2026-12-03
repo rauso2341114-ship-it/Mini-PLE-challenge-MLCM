@@ -22,6 +22,10 @@ else
   grad_checkpointing="$GRAD_CHECKPOINTING"
 fi
 target_ce="${TARGET_CE:-}"
+# Optional hashed bigram embedding (0 = off, the default contract).
+bigram_buckets="${BIGRAM_BUCKETS:-0}"
+bigram_dim="${BIGRAM_DIM:-128}"
+bigram_mode="${BIGRAM_MODE:-bigram}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
 export TORCHINDUCTOR_COMPILE_THREADS="${TORCHINDUCTOR_COMPILE_THREADS:-4}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
@@ -88,6 +92,9 @@ if [[ "$grad_checkpointing" == 1 ]]; then
 fi
 if [[ -n "$target_ce" ]]; then
   extra_args+=(--target-ce "$target_ce")
+fi
+if (( bigram_buckets > 0 )); then
+  extra_args+=(--bigram-buckets "$bigram_buckets" --bigram-dim "$bigram_dim" --bigram-mode "$bigram_mode")
 fi
 "$python_bin" -u train.py --data-dir "$data_dir" --out-dir "$out_dir" \
   --stage1-tokens "$stage1_tokens" --decay-tokens "$decay_tokens" \

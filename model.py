@@ -72,6 +72,15 @@ class MiniPLEConfig:
     loop_end: int = 14
     loop_step_conditioning: bool = True
 
+    # Optional hashed bigram embedding added to the residual-stream input.
+    # bigram_buckets=0 disables it and keeps the exact model without it.
+    # mode "bigram": row = hash(previous token, current token).
+    # mode "unigram": row = current token (parameter-matched ablation;
+    # requires bigram_buckets == vocab_size).
+    bigram_buckets: int = 0
+    bigram_dim: int = 128
+    bigram_mode: str = "bigram"
+
     def __post_init__(self) -> None:
         if self.loop_repeats > 1 and self.architecture_version == 2:
             self.architecture_version = 3
@@ -136,6 +145,19 @@ class MiniPLEConfig:
             raise ValueError("attn_backend must be one of: auto, flash, sdpa")
         if self.loss_backend not in {"auto", "torch", "liger", "chunked"}:
             raise ValueError("loss_backend must be one of: auto, torch, liger, chunked")
+        for name in ("bigram_buckets", "bigram_dim"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                raise ValueError(f"{name} must be a nonnegative integer")
+        if self.bigram_mode not in {"bigram", "unigram"}:
+            raise ValueError("bigram_mode must be one of: bigram, unigram")
+        if self.bigram_buckets > 0:
+            if self.bigram_dim < 1:
+                raise ValueError("bigram_dim must be positive when bigram_buckets > 0")
+            if self.bigram_mode == "bigram" and self.bigram_buckets < 2:
+                raise ValueError("bigram mode needs at least 2 buckets (one is the start-of-sequence row)")
+            if self.bigram_mode == "unigram" and self.bigram_buckets != self.vocab_size:
+                raise ValueError("unigram mode requires bigram_buckets == vocab_size")
 
 
 class RotaryEmbedding(nn.Module):
@@ -398,6 +420,63 @@ class MiniPLE(nn.Module):
         self.apply(self._init_weights)
         self._zero_init_residual_projections()
 
+        # Bigram modules are created only after the base model is initialized,
+        # and they draw their random numbers from a private generator. With the
+        # same seed, every base weight and the global RNG state (and therefore
+        # data order and sampled-softmax candidates) are identical with and
+        # without the bigram table, so a paired run isolates its effect.
+        if cfg.bigram_buckets > 0:
+            generator = torch.Generator(device="cpu")
+            generator.manual_seed((torch.initial_seed() ^ self._BIGRAM_SEED_SALT) % (2**63))
+            # fork_rng restores the global RNG after the modules' own default
+            # reset_parameters(), which would otherwise consume random numbers.
+            with torch.random.fork_rng(devices=[]):
+                self.bigram_embedding = nn.Embedding(cfg.bigram_buckets, cfg.bigram_dim)
+                self.bigram_proj = nn.Linear(cfg.bigram_dim, cfg.d_model, bias=False)
+            with torch.no_grad():
+                weight = torch.empty(self.bigram_embedding.weight.shape)
+                weight.normal_(mean=0.0, std=0.02, generator=generator)
+                self.bigram_embedding.weight.copy_(weight)
+                # Zero projection: at step 0 the model computes exactly the same
+                # function as the model without bigrams; training opens the path.
+                self.bigram_proj.weight.zero_()
+        else:
+            self.bigram_embedding = None
+            self.bigram_proj = None
+
+    # Odd multipliers for the bigram hash and a salt for the private init RNG.
+    _BIGRAM_HASH_CUR = 36_313
+    _BIGRAM_HASH_PREV = 27_191
+    _BIGRAM_SEED_SALT = 0xB16_2A3
+
+    def bigram_ids(
+        self, input_ids: torch.Tensor, prev_token: Optional[torch.Tensor] = None
+    ) -> torch.Tensor:
+        """Return the bigram-table row for every position.
+
+        prev_token is the [B, 1] token that precedes input_ids[:, 0] (used by
+        chunked prefill and cached decoding); a negative value or None means
+        "no previous token", which maps to the reserved last row.
+        """
+        n = self.cfg.bigram_buckets
+        if self.cfg.bigram_mode == "unigram":
+            return input_ids
+        b = input_ids.shape[0]
+        if prev_token is None:
+            first = input_ids.new_full((b, 1), -1)
+        else:
+            first = prev_token.reshape(b, 1).to(dtype=input_ids.dtype)
+        prev = torch.cat([first, input_ids[:, :-1]], dim=1)
+        mixed = (input_ids * self._BIGRAM_HASH_CUR) ^ (prev.clamp_min(0) * self._BIGRAM_HASH_PREV)
+        bucket = torch.remainder(mixed, n - 1)
+        return torch.where(prev < 0, torch.full_like(bucket, n - 1), bucket)
+
+    def _bigram_features(
+        self, input_ids: torch.Tensor, prev_token: Optional[torch.Tensor], dtype: torch.dtype
+    ) -> torch.Tensor:
+        rows = self.bigram_embedding(self.bigram_ids(input_ids, prev_token)).to(dtype=dtype)
+        return self.bigram_proj(rows).to(dtype=dtype)
+
     @staticmethod
     def _init_weights(module: nn.Module) -> None:
         if isinstance(module, nn.Linear):
@@ -443,7 +522,8 @@ class MiniPLE(nn.Module):
             return None
         return self.loop_step_conditioners[repeat_idx - 1][block_idx - self.cfg.loop_start]
 
-    def _decoder(self, input_ids: torch.Tensor, kv_cache=None, cache_lengths=None) -> torch.Tensor:
+    def _decoder(self, input_ids: torch.Tensor, kv_cache=None, cache_lengths=None,
+                 prev_token: Optional[torch.Tensor] = None) -> torch.Tensor:
         _, t = input_ids.shape
         if t > self.cfg.max_seq_len:
             raise ValueError(
@@ -457,6 +537,8 @@ class MiniPLE(nn.Module):
 
         token_emb = self._cast_embedding_activation(self.token_embedding(input_ids))
         x = token_emb * math.sqrt(self.cfg.d_model)
+        if self.bigram_embedding is not None:
+            x = x + self._bigram_features(input_ids, prev_token, x.dtype)
         # Split once so backward assembles layer gradients together.
         layer_ples = self._build_ple(input_ids, token_emb).unbind(dim=2)
         mask = self.local_mask[:t, :t]
@@ -490,12 +572,15 @@ class MiniPLE(nn.Module):
             cache_lengths.add_(t)
         return hidden
 
-    def forward_cached(self, input_ids: torch.Tensor, kv_cache, cache_lengths) -> torch.Tensor:
+    def forward_cached(self, input_ids: torch.Tensor, kv_cache, cache_lengths,
+                       prev_token: Optional[torch.Tensor] = None) -> torch.Tensor:
         """Append tokens to the inference cache and project only the final position.
 
         Use inference.KVGenerator to allocate caches and enforce context bounds.
+        prev_token ([B, 1], negative = none) is the token before input_ids[:, 0];
+        only the optional bigram embedding reads it.
         """
-        hidden = self._decoder(input_ids, kv_cache, cache_lengths)
+        hidden = self._decoder(input_ids, kv_cache, cache_lengths, prev_token)
         return F.linear(hidden[:, -1], self.token_embedding.weight)
 
     @staticmethod

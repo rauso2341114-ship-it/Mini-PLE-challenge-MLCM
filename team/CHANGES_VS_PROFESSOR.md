@@ -19,6 +19,8 @@ The professor's files stay in their original places because the code depends on 
 | `scripts/run_3b_experiment.sh` | Full 3B launcher. Updated to v1.1.0: target CE 3.0082439556717873; uses the supplied control after a data-hash check (`RUN_CONTROL_3B=1` trains our own). | Lorenzo; v1.1.0 update: Carmine |
 | `scripts/compare_runs.py` | Comparison table and plot from `metrics.jsonl`. | Lorenzo |
 | `tests/test_looped_model.py` | 6 CPU tests: exact parameter counts, causality across loops, Muon groups and gradients, checkpointing equivalence, KV-cache slots, pilot launcher. | Lorenzo |
+| `model.py`, `train.py`, `scripts/train.sh`, `inference.py` (branch `exp/loop-bigram`) | Optional hashed bigram embedding: `bigram_buckets` / `bigram_dim` / `bigram_mode` config, `--bigram-*` flags, `BIGRAM_*` env vars, previous-token tracking in the KV generator. Off by default (`bigram_buckets=0` is the unchanged model). Initialized after the base model from a private RNG, with a zero output projection, so same-seed runs with and without it share base weights, data order and the initial function. | Carmine |
+| `scripts/pilot_bigram.sh`, `scripts/summarize_bigram.py`, `tests/test_bigram.py` (branch `exp/loop-bigram`) | Paired bigram pilot (with/without table per seed, unigram ablation), its summary, and 10 CPU tests. | Carmine |
 | `templates/PROPOSAL.md` | Experiment proposal and ledger. Updated to the v1.1.0 target and control. | Lorenzo; update: Carmine |
 
 ## Parameter counts (verified on CPU)
@@ -29,6 +31,10 @@ The professor's files stay in their original places because the code depends on 
 | Looped K=2, step-conditioned | 147,168,336 | 26 | yes |
 | Looped K=2, naive | 146,496,016 | 26 | yes |
 | Looped K=3, step-conditioned | 147,840,656 | 34 | yes |
+| Looped K=2 naive + bigram (98,304×128) | 159,160,848 | 26 | yes |
+| Looped K=2 cond + bigram | 159,833,168 | 26 | yes |
+| Looped K=3 cond + bigram | 160,505,488 | 34 | yes |
+| Looped K=2 naive + unigram ablation (32,768×384) | 159,324,688 | 26 | yes |
 
 ## History of the port
 
