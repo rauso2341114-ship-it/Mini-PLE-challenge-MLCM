@@ -16,7 +16,7 @@ The professor's files stay in their original places because the code depends on 
 | `scripts/train.sh` | Loop environment variables; gradient checkpointing turns on automatically for K>1; allocator and ptxas settings. **`SEED`** env var (default 1337). | Lorenzo; SEED: Carmine |
 | `scripts/pilot.sh` | Round-1 1,000-step pilot: control, cond and naive. | Lorenzo |
 | `scripts/pilot_round2.sh`, `scripts/summarize_round2.py` | Round-2 pilot: ablation, second seed, K=3; ledger, environment capture, results archive. | Carmine |
-| `scripts/run_3b_experiment.sh` | Full 3B launcher. Updated to v1.1.0: target CE 3.0082439556717873; uses the supplied control after a data-hash check (`RUN_CONTROL_3B=1` trains our own). | Lorenzo; v1.1.0 update: Carmine |
+| `scripts/run_3b_experiment.sh` | Full 3B launcher. Updated to v1.1.0: target CE 3.0082439556717873; uses the supplied control after a data-hash check (`RUN_CONTROL_3B=1` trains our own). 6 Dec: candidate is **K=2 naive** by default (`CANDIDATE=cond` for the other one). It now also scores the final/target checkpoints and the supplied reference with the frozen evaluator (batch 20), records checkpoint SHA256s and the environment, and packs one results archive. | Lorenzo; v1.1.0 and final-run updates: Carmine |
 | `scripts/compare_runs.py` | Comparison table and plot from `metrics.jsonl`. | Lorenzo |
 | `tests/test_looped_model.py` | 6 CPU tests: exact parameter counts, causality across loops, Muon groups and gradients, checkpointing equivalence, KV-cache slots, pilot launcher. | Lorenzo |
 | `templates/PROPOSAL.md` | Experiment proposal and ledger. Updated to the v1.1.0 target and control. | Lorenzo; update: Carmine |

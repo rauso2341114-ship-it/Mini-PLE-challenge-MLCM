@@ -2,6 +2,7 @@
 > - Start here: [`team/README.md`](team/README.md), which covers the overview, branches and status.
 > - What we changed: [`team/CHANGES_VS_PROFESSOR.md`](team/CHANGES_VS_PROFESSOR.md), or compare [`professor-v1.1.0...main`](../../compare/professor-v1.1.0...main).
 > - Running the pilot on a GPU: [`team/RUN_ON_GPU.md`](team/RUN_ON_GPU.md).
+> - **Final 3B run (K=2 naive):** [`team/run_finale_3B_K2_naive/ISTRUZIONI_RUN.md`](team/run_finale_3B_K2_naive/ISTRUZIONI_RUN.md).
 >
 > Everything below is the professor's original README.
 
