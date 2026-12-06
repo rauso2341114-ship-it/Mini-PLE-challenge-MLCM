@@ -7,7 +7,7 @@ Questa cartella contiene tutto quello che serve per la **run finale** del proget
 
 Le istruzioni passo passo per chi lancia la run sono in [`ISTRUZIONI_RUN.md`](ISTRUZIONI_RUN.md).
 
-> **Stato (06/12/2026):** script pronto e provato a secco (GPU e Python finti, con un'interruzione e la ripresa). La run vera **non è ancora partita**.
+> **Stato (06/12/2026):** script pronto e controllato due volte. Il codice di training è **identico** a quello che ha già girato su GPU nel round 2 (commit `0c6ac5b`). Il launcher è stato provato a secco: interruzione prima e dopo il primo checkpoint, ripresa e valutazione finale. Un training vero del K=2 naive è stato eseguito su CPU: pochi step, ripresa da un checkpoint e valutazione con lo stimatore ufficiale. La run 3B vera **non è ancora partita**.
 
 ---
 
@@ -71,11 +71,11 @@ Le novità di `run_3b_experiment.sh`, alla fine del training:
 
 | | Valore |
 |---|---|
-| Durata | **~20–22 ore** su 1× RTX 3090. Il naive gira a ~43.900 tok/s, cioè ~19 ore di solo calcolo, più le 73 validazioni, i checkpoint e la compilazione. |
-| Costo | ~6–7 $ a 0,30 $/h |
+| Durata | **~22 ore** su 1× RTX 3090. Il pilot naive ha impiegato 72,4 minuti per 1.000 step, validazioni comprese; la run 3B ne ha 18.310, quindi 72,4 × 18,31 ≈ 22 ore. Di solo calcolo, a ~43.900 tok/s, sono ~19 ore. |
+| Costo | ~7 $ a 0,30 $/h |
 | VRAM | ~14 GiB di picco (dal pilot), su 24 |
 | Disco | Dati ~6 GB (~12 GB durante il download) + checkpoint ~8 GB + baseline 1,4 GB: bastano **80 GB** |
-| Interruzioni | Un checkpoint `latest.pt` ogni 1.000 step (~1 ora). Se la run si interrompe, rilanciando lo stesso comando **riparte da lì** e si perde al massimo circa un'ora. |
+| Interruzioni | Un checkpoint `latest.pt` ogni 1.000 step (~1 ora e 10 minuti). Se la run si interrompe, rilanciando lo stesso comando **riparte da lì**. Se si ferma prima del primo checkpoint, riparte da capo da sola. Se la GPU della macchina si scollega, la cartella della run si può copiare su una nuova macchina e riprendere: vedi `ISTRUZIONI_RUN.md`, sezione 7. |
 
 **Il numero che conta** è la CE in `runs/looped_naive_3b/validation_final.json`. Va confrontato con:
 - la CE della baseline del prof valutata sulla stessa macchina (`runs/reference_3b_validation.json`);

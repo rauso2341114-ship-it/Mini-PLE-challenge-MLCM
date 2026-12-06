@@ -61,10 +61,21 @@ run_full_variant() {
     return 0
   fi
 
+  if [[ -e "$out_dir/job.lock" ]] && ! flock -n "$out_dir/job.lock" true; then
+    echo "A training job is still running in $out_dir (see nvidia-smi / tmux ls). Not touching it." >&2
+    exit 1
+  fi
+
   local resume_args=()
   if [[ -f "$out_dir/latest.pt" ]]; then
     echo "=== Resuming $name from $out_dir/latest.pt ==="
     resume_args=(--resume "$out_dir/latest.pt")
+  elif [[ -e "$out_dir/metrics.jsonl" ]]; then
+    # Interrupted before the first latest.pt (step 1000): nothing to resume, and train.sh
+    # refuses to start over a started run. Keep the attempt as evidence and start fresh.
+    local kept="${out_dir}_failed_$(date -u +%Y%m%dT%H%M%SZ)"
+    echo "=== $name stopped before its first checkpoint; moving it to $kept and starting again ==="
+    mv "$out_dir" "$kept"
   fi
 
   echo "=================================================================="
@@ -115,9 +126,11 @@ score() {
 }
 for dir in "${compared_dirs[@]}"; do
   [[ "$dir" == baselines/3b ]] && continue
-  score "$dir/final_l3_mix.pt" "$dir/validation_final.json"     || echo "WARNING: scoring $dir/final_l3_mix.pt failed; rerun this script to retry" >&2
-  if [[ -f "$dir/target_checkpoint.pt" ]]; then
-    score "$dir/target_checkpoint.pt" "$dir/validation_target.json"       || echo "WARNING: scoring $dir/target_checkpoint.pt failed" >&2
+  if ! score "$dir/final_l3_mix.pt" "$dir/validation_final.json"; then
+    echo "WARNING: scoring $dir/final_l3_mix.pt failed; rerun this script to retry" >&2
+  fi
+  if [[ -f "$dir/target_checkpoint.pt" ]] && ! score "$dir/target_checkpoint.pt" "$dir/validation_target.json"; then
+    echo "WARNING: scoring $dir/target_checkpoint.pt failed; rerun this script to retry" >&2
   fi
   (cd "$dir" && sha256sum ./*.pt) >"$dir/checkpoints.sha256" || true
 done
@@ -150,6 +163,10 @@ free -g >"$env_dir/free.txt" 2>&1 || true
 archive="final_3b_results_$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
 pack=()
 for dir in "${compared_dirs[@]}"; do [[ "$dir" == baselines/3b ]] || pack+=("$dir"); done
+# Failed attempts (logs only) belong in the experiment ledger too.
+shopt -s nullglob
+pack+=("$runs_root"/*_3b_failed_*)
+shopt -u nullglob
 tar -czf "$archive" --exclude='*.pt' "${pack[@]}" "$runs_root"/comparison_3b.* "$runs_root"/final_3b_env \
   $( [[ -f "$runs_root/reference_3b_validation.json" ]] && echo "$runs_root/reference_3b_validation.json" ) \
   2>/dev/null || true

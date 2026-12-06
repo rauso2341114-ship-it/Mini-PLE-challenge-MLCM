@@ -58,5 +58,5 @@
 | round2: pilot_looped_cond_k3 | Step-conditioned `K = 3` | 1337 | 163,840,000 | 1.50h | **Completed**: `3.755140` (`-0.0149`), 34,240 tok/s | Small extra gain, slower: not used for 3B |
 | exp/loop-bigram | Hashed bigram embedding on top of `K = 2` naive (159.16M params) | – | – | 0 | Implemented and CPU-tested only; never run | Dropped before the final run |
 | control | Unchanged `K = 1` reference: instructor's supplied v1.1.0 assignment baseline on the canonical downloaded corpus (own rerun only if hashes differ) | 1337 | 2,999,910,400 | 0 (supplied) | Supplied: CE 3.0082439556717873 | Establish matched 3B control CE & benchmarks |
-| candidate (`looped_naive_3b`) | **Naive `K = 2`** Looped MiniPLE (26 virtual layers, 146,496,016 params) | 1337 | 2,999,910,400 | TBD (~20–22h est.) | Planned | Primary Track A + secondary Track B comparison |
+| candidate (`looped_naive_3b`) | **Naive `K = 2`** Looped MiniPLE (26 virtual layers, 146,496,016 params) | 1337 | 2,999,910,400 | TBD (~22h est.) | Planned | Primary Track A + secondary Track B comparison |
 | ablation (`looped_cond_3b`) | Step-conditioned `K = 2` (147.17M params) at 3B, only if GPU budget allows | 1337 | 2,999,910,400 | TBD (~20h) | Optional | Otherwise report the round-2 pilot ablation as preliminary |

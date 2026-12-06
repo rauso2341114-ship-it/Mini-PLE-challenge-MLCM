@@ -1,6 +1,6 @@
 # Istruzioni: run finale 3B con K=2 naive
 
-Una sola run lunga, circa **20–22 ore** su 1× RTX 3090, per circa **6–7 $**. Il perché della scelta è spiegato in [`README.md`](README.md).
+Una sola run lunga, circa **22 ore** su 1× RTX 3090, per circa **7 $**. Il perché della scelta è spiegato in [`README.md`](README.md).
 
 Il codice è sul branch **`dev`**.
 
@@ -8,7 +8,7 @@ Il codice è sul branch **`dev`**.
 
 ## 1. Noleggiare la macchina
 
-- Vast.ai, **1× RTX 3090**, **On-Demand**. Non "Interruptible": una run da 20 ore verrebbe interrotta.
+- Vast.ai, **1× RTX 3090**, **On-Demand**. Non "Interruptible": una run da 22 ore verrebbe interrotta.
 - Max CUDA ≥ 12.8, Ubuntu 24.04 / Python 3.12: la stessa configurazione dei pilot.
 - **Almeno 80 GB di disco.**
 - Meglio una macchina con buona affidabilità e rete veloce: il download dei dati è di circa 6 GB.
@@ -82,9 +82,26 @@ Disconnessione della macchina, riavvio, errore: **rilanciare lo stesso comando d
 bash scripts/run_3b_experiment.sh 2>&1 | tee -a final_3b_console.log
 ```
 
-Lo script trova `runs/looped_naive_3b/latest.pt` (salvato ogni 1.000 step) e **riprende da lì** con lo stesso stato di dati, ottimizzatore e generatore casuale. Si perde al massimo circa 1 ora.
+Lo script trova `runs/looped_naive_3b/latest.pt` (salvato ogni 1.000 step) e **riprende da lì** con lo stesso stato di dati, ottimizzatore e generatore casuale. Si perde al massimo circa 1 ora e 10 minuti.
+
+Se la run si è fermata **prima del primo checkpoint** (prima dello step 1.000), non c'è niente da cui riprendere. Lo script sposta il tentativo in `runs/looped_naive_3b_failed_<ora>`, da conservare per il ledger, e riparte da capo da solo.
+
+Se lo script risponde `A training job is still running`, la run **è ancora attiva**: non va rilanciata. Controllare con `tmux ls` e `nvidia-smi`.
 
 **Non cancellare la cartella `runs/looped_naive_3b`.** Se la stessa interruzione si ripete, mandare la fine di `train.log`.
+
+### Se la GPU della macchina si scollega
+
+È successo a Lorenzo il 05/12. I sintomi sono `nvidia-smi` che dà errore, oppure `RuntimeError: FlashAttention-2 requires CUDA in this repo` quando si rilancia. Su quella macchina non si può più continuare, ma **il lavoro fatto non è perso**, purché si salvi la cartella prima di distruggere l'istanza:
+
+1. **Non fare Destroy.** Copiare la cartella della run sul proprio PC: Vast mostra il comando `scp`/ssh nella scheda dell'istanza. Per esempio:
+   ```bash
+   scp -P <porta> -r root@<ip>:Mini-PLE-challenge-MLCM/runs/looped_naive_3b ./looped_naive_3b
+   ```
+   Il percorso va adattato: sulla macchina, `pwd` dentro la cartella della repo mostra dove si trova. Il file indispensabile è `latest.pt` (~1,5 GB); servono anche `metrics.jsonl` e `train.log`.
+2. Noleggiare una nuova macchina e rifare i passi 2 e 3 (clone, installazione, download dei dati). Poi ricaricare la cartella in `runs/looped_naive_3b/`.
+3. Rilanciare il comando del passo 4: riprende da `latest.pt`. I dati scaricati sono identici, quindi il controllo che i dati siano gli stessi (`data fingerprint`) passa.
+4. Nel ledger annotare il cambio di macchina (GPU, ora, step). È una deviazione da dichiarare nel report.
 
 Una nota per il report: dopo una ripresa, nel log compaiono di nuovo gli step tra l'ultimo checkpoint e l'interruzione. Va annotato (orario e step) nel ledger.
 

@@ -34,7 +34,7 @@ professor-v1.1.0   the professor's code, never touched
 **Status (30 Nov 2026)**
 - Round-1 pilot, 1 seed: control 3.770203 vs looped K=2 3.756036 (−0.0142).
 - Round-2 pilot (6/6 runs completed on RTX 3090): control seed noise 0.0010; K=2 cond −0.0126 (seed 1337) / −0.0092 (seed 1338); K=2 naive ablation −0.0130 (0 extra params); K=3 cond −0.0149. Full analysis in [`versione_29-11_con_k3/results_round2/ANALYSIS.md`](versione_29-11_con_k3/results_round2/ANALYSIS.md).
-- 6 Dec 2026: **final 3B run ready**. `scripts/run_3b_experiment.sh` now trains `K=2 naive` by default (`146,496,016` params, ~20–22 h on 1× RTX 3090), then scores it and the supplied baseline with the frozen evaluator. Instructions: [`run_finale_3B_K2_naive/ISTRUZIONI_RUN.md`](run_finale_3B_K2_naive/ISTRUZIONI_RUN.md).
+- 6 Dec 2026: **final 3B run ready**. `scripts/run_3b_experiment.sh` now trains `K=2 naive` by default (`146,496,016` params, ~22 h on 1× RTX 3090), then scores it and the supplied baseline with the frozen evaluator. Instructions: [`run_finale_3B_K2_naive/ISTRUZIONI_RUN.md`](run_finale_3B_K2_naive/ISTRUZIONI_RUN.md).
 - The hashed-bigram idea was set aside. Its code stays on branch `exp/loop-bigram`, is not in `dev`, and is not part of the final run.
 
 Results go in the version folder they belong to (logs and metrics only; never `.pt` files or data).
